@@ -312,6 +312,7 @@ function renderChecklist() {
         textarea.className = 'res-obs';
         textarea.id = 'pobs' + num;
         textarea.placeholder = 'Descreva a resolucao...';
+        textarea.addEventListener('input', function() { salvarRascunho(); });
         body.appendChild(textarea);
 
         var fotoLabel = document.createElement('label');
@@ -344,6 +345,7 @@ function renderChecklist() {
         div.appendChild(body);
         container.appendChild(div);
     });
+    setTimeout(function() { if (window.restaurarRascunho) window.restaurarRascunho(); }, 0);
 }
 
 window.tickItem = function(n) {
@@ -360,6 +362,7 @@ window.tickItem = function(n) {
     document.getElementById('pLbl').textContent = fts + ' / ' + tot;
     if (fts === tot) document.getElementById('btnFinW').classList.add('show');
     else document.getElementById('btnFinW').classList.remove('show');
+    salvarRascunho();
 }
 
 window.comprimirImagem = function(dataUrl, callback) {
@@ -375,26 +378,116 @@ window.comprimirImagem = function(dataUrl, callback) {
     img.src = dataUrl;
 }
 
+window.comprimirMini = function(dataUrl, callback) {
+    var img = new Image();
+    img.onload = function() {
+        var canvas = document.createElement('canvas');
+        var maxW = 520, maxH = 520, w = img.width, h = img.height;
+        if (w > maxW || h > maxH) { var r = Math.min(maxW/w, maxH/h); w = Math.round(w*r); h = Math.round(h*r); }
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        callback(canvas.toDataURL('image/jpeg', 0.55));
+    };
+    img.onerror = function() { callback(dataUrl); };
+    img.src = dataUrl;
+}
+
+window.addThumb = function(n, dataC, mini) {
+    if (!fRes[n]) fRes[n] = [];
+    var ix = fRes[n].length;
+    fRes[n].push({dataUrl: dataC, mini: mini || dataC});
+    var wrap = document.getElementById('pthumbs' + n);
+    var tw = document.createElement('div'); tw.className = 'tw';
+    var img = document.createElement('img'); img.src = dataC;
+    img.onclick = function() { document.getElementById('lbImg').src = dataC; document.getElementById('lbBox').classList.add('open'); };
+    var del = document.createElement('button'); del.className = 'tw-del'; del.innerHTML = '&#10005;';
+    del.onclick = function() { fRes[n][ix] = null; tw.remove(); updTxt(n); salvarRascunho(); };
+    tw.appendChild(img); tw.appendChild(del); wrap.appendChild(tw);
+    updTxt(n);
+}
+
 window.addFotoP = function(n, inp) {
     if (!inp || !inp.files || !inp.files[0]) return;
     var reader = new FileReader();
     reader.onload = function(ev) {
         comprimirImagem(ev.target.result, function(dataC) {
-            if (!fRes[n]) fRes[n] = [];
-            var ix = fRes[n].length;
-            fRes[n].push({dataUrl: dataC});
-            var wrap = document.getElementById('pthumbs' + n);
-            var tw = document.createElement('div'); tw.className = 'tw';
-            var img = document.createElement('img'); img.src = dataC;
-            img.onclick = function() { document.getElementById('lbImg').src = dataC; document.getElementById('lbBox').classList.add('open'); };
-            var del = document.createElement('button'); del.className = 'tw-del'; del.innerHTML = '&#10005;';
-            del.onclick = function() { fRes[n][ix] = null; tw.remove(); updTxt(n); };
-            tw.appendChild(img); tw.appendChild(del); wrap.appendChild(tw);
-            updTxt(n);
+            comprimirMini(dataC, function(mini) {
+                addThumb(n, dataC, mini);
+                salvarRascunho();
+            });
         });
     };
     reader.readAsDataURL(inp.files[0]);
     inp.value = '';
+}
+
+// ===== RASCUNHO DIARIO: salva o progresso no aparelho (limpa sozinho no dia seguinte) =====
+function rKey() { return 'sv_ronda_rasc_' + rondaId; }
+function rHoje() { return new Date().toLocaleDateString('pt-BR'); }
+function avisoMemoria() {
+    if (document.getElementById('aviso-mem')) return;
+    var d = document.createElement('div'); d.id = 'aviso-mem';
+    d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;background:#3a2a00;color:#ffd666;border:1px solid #f0a500;border-radius:10px;padding:12px 14px;font-size:12px;z-index:9000;';
+    d.textContent = 'Atencao: a memoria do aparelho esta cheia. As ultimas fotos podem nao ficar salvas se a pagina for fechada. Finalize assim que possivel.';
+    document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 8000);
+}
+window.salvarRascunho = function() {
+    if (!rondaData || !rondaId) return;
+    var r = { v: 1, data: rHoje(), nome: (document.getElementById('nomeGerente') || {}).value || '', itens: {} };
+    document.querySelectorAll('.pi').forEach(function(el) {
+        var n = el.id.replace('pi', '');
+        var fotos = (fRes[n] || []).filter(function(f) { return f; }).map(function(f) { return f.mini || f.dataUrl; });
+        r.itens[n] = { ok: el.classList.contains('ok'), obs: (document.getElementById('pobs' + n) || {}).value || '', fotos: fotos };
+    });
+    if (window._rFin) r.fin = window._rFin;
+    try { localStorage.setItem(rKey(), JSON.stringify(r)); }
+    catch (e) {
+        try { // sem espaco: salva sem as fotos para nao perder textos e marcacoes
+            Object.keys(r.itens).forEach(function(k) { r.itens[k].fotos = []; });
+            localStorage.setItem(rKey(), JSON.stringify(r));
+        } catch (e2) {}
+        avisoMemoria();
+    }
+}
+window.restaurarRascunho = function() {
+    try {
+        var raw = localStorage.getItem(rKey());
+        if (!raw) return;
+        var r = JSON.parse(raw);
+        if (!r || r.v !== 1) return;
+        if (r.data !== rHoje()) { localStorage.removeItem(rKey()); return; }
+        var algo = false;
+        if (r.nome) { document.getElementById('nomeGerente').value = r.nome; algo = true; }
+        Object.keys(r.itens || {}).forEach(function(n) {
+            var it = r.itens[n]; var el = document.getElementById('pi' + n); if (!el) return;
+            if (it.obs) { document.getElementById('pobs' + n).value = it.obs; algo = true; }
+            (it.fotos || []).forEach(function(fu) { if (fu) { addThumb(n, fu, fu); algo = true; } });
+            if (it.ok) { el.classList.add('ok'); algo = true; }
+        });
+        fts = document.querySelectorAll('.pi.ok').length;
+        document.getElementById('pFill').style.width = (tot ? Math.round(fts / tot * 100) : 0) + '%';
+        document.getElementById('pLbl').textContent = fts + ' / ' + tot;
+        if (tot && fts === tot) document.getElementById('btnFinW').classList.add('show');
+        if (r.fin) { window._rFin = r.fin; abrirModalFinal(r.fin); }
+        if (algo) {
+            var b = document.createElement('div');
+            b.style.cssText = 'background:#1a3c34;border-left:4px solid #34AD68;border-radius:10px;padding:12px 16px;margin-bottom:12px;color:#34AD68;font-size:13px;font-weight:700;';
+            b.innerHTML = '&#128221; Progresso recuperado! <span style="display:block;color:#8e8e93;font-size:12px;font-weight:400;margin-top:2px;">Suas fotos e anotacoes foram salvas.</span>';
+            var c = document.getElementById('itens-container'); c.parentNode.insertBefore(b, c);
+        }
+    } catch (e) { console.error('Rascunho:', e); }
+};
+(function() { var nm = document.getElementById('nomeGerente'); if (nm) nm.addEventListener('input', function() { salvarRascunho(); }); })();
+
+window.abrirModalFinal = function(fin) {
+    var ov = document.getElementById('ovBox'); ov.classList.add('open');
+    ov.querySelector('.ov-tit').textContent = 'Ciclo Conclu\u00eddo!';
+    ov.querySelector('.ov-sub').textContent = 'Envie o relat\u00f3rio ao Gerente e Diretor:';
+    var lb = document.getElementById('ov-link-box');
+    if (fin.link && lb) { document.getElementById('ov-link-input').value = fin.link; lb.style.display = 'block'; }
+    [['ovWpp','wpp'],['ovEmail','email'],['ovWppD','wppD'],['ovEmailD','emailD']].forEach(function(p) {
+        var a = document.getElementById(p[0]); a.href = fin[p[1]]; a.style.display = '';
+    });
 }
 
 window.updTxt = function(n) {
@@ -547,26 +640,16 @@ window.finalizar = async function() {
         if (listaNok) msgBase += '\nPENDENTES:\n' + listaNok;
         if (linkRelatorio) msgBase += '\n---\nRelat\u00f3rio completo com fotos:\n' + linkRelatorio;
 
-        // Atualizar modal
-        document.getElementById('ovBox').querySelector('.ov-tit').textContent = 'Ciclo Conclu\u00eddo!';
-        document.getElementById('ovBox').querySelector('.ov-sub').textContent = 'Envie o relat\u00f3rio ao Gerente e Diretor:';
-
-        // Mostrar link se gerado
-        if (relatorioId && linkBoxOv) {
-            document.getElementById('ov-link-input').value = linkRelatorio;
-            linkBoxOv.style.display = 'block';
-        }
-
-        // Botões de envio
-        document.getElementById('ovWpp').href = wG ? 'https://wa.me/'+wG+'?text='+encodeURIComponent(msgBase) : 'https://wa.me/?text='+encodeURIComponent(msgBase);
-        document.getElementById('ovEmail').href = 'mailto:'+eG+'?subject='+encodeURIComponent('[CICLO CONCLUIDO] Abertura Mercearia')+'&body='+encodeURIComponent(msgBase);
-        document.getElementById('ovWppD').href = wD ? 'https://wa.me/'+wD+'?text='+encodeURIComponent(msgBase) : 'https://wa.me/?text='+encodeURIComponent(msgBase);
-        document.getElementById('ovEmailD').href = 'mailto:'+eD+'?subject='+encodeURIComponent('[CICLO CONCLUIDO] Abertura Mercearia')+'&body='+encodeURIComponent(msgBase);
-
-        document.getElementById('ovWpp').style.display = '';
-        document.getElementById('ovEmail').style.display = '';
-        document.getElementById('ovWppD').style.display = '';
-        document.getElementById('ovEmailD').style.display = '';
+        var fin = {
+            link: relatorioId ? linkRelatorio : '',
+            wpp: wG ? 'https://wa.me/'+wG+'?text='+encodeURIComponent(msgBase) : 'https://wa.me/?text='+encodeURIComponent(msgBase),
+            email: 'mailto:'+eG+'?subject='+encodeURIComponent('[CICLO CONCLUIDO] Abertura Mercearia')+'&body='+encodeURIComponent(msgBase),
+            wppD: wD ? 'https://wa.me/'+wD+'?text='+encodeURIComponent(msgBase) : 'https://wa.me/?text='+encodeURIComponent(msgBase),
+            emailD: 'mailto:'+eD+'?subject='+encodeURIComponent('[CICLO CONCLUIDO] Abertura Mercearia')+'&body='+encodeURIComponent(msgBase)
+        };
+        window._rFin = fin;
+        abrirModalFinal(fin);
+        salvarRascunho();
     });
 }
 </script>
