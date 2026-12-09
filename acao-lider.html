@@ -48,6 +48,7 @@ function carregarAcao(){
             acaoData=data;
             lojaData=data.lojas.find(function(l){return l.id===lojaId;})||{id:lojaId,nome:lojaId};
             renderAcao();
+            try{restaurarRascunho();}catch(x){}
         }).catch(function(){showErro('Erro ao carregar.');});
     }
     tentar(1);
@@ -95,6 +96,7 @@ function capturarFoto(inp){
             document.getElementById('foto-label').innerHTML='&#9989; Foto adicionada \u2014 toque para trocar';
             document.getElementById('foto-label').style.background='var(--g)';
             document.getElementById('btn-finalizar').style.display='block';
+            try{salvarRascunho();}catch(x){}
         };img.src=e.target.result;
     };r.readAsDataURL(inp.files[0]);inp.value='';
 }
@@ -137,6 +139,7 @@ function finalizar(){
                     var link='https://viniciussuperville-web.github.io/superville-checklist/acao-relatorio.html?id='+id;
                     var wG=d.wppGrupo||'',eG=d.emailGrupo||'',wD=d.wppDiretor||'',eD=d.emailDiretor||'';
                     var msg='[ACAO CONFIRMADA] Super Ville\n'+'\uD83C\uDF89 '+d.nomeAcao+'\n'+'\uD83C\uDFEA '+lojaData.nome+'\n'+(d.periodo&&d.periodo.inicio?'\uD83D\uDCC5 Per\u00edodo: '+fmtDt(d.periodo.inicio)+' a '+fmtDt(d.periodo.fim)+'\n':'')+'\uD83C\uDFED Fornecedor: '+d.fornecedor+'\n'+'\uD83D\uDED2 Produto: '+d.produto+'\n'+(d.responsavel_acao||d.responsavel?'\uD83D\uDC64 Respons\u00e1vel: '+(d.responsavel_acao||d.responsavel)+'\n':'')+'\uD83D\uDC64 L\u00edder: '+nomeLider+'\n'+'\uD83D\uDCF8 Exposi\u00e7\u00e3o comprovada com foto!\n'+'---\n'+'\uD83D\uDCCA Relat\u00f3rio:\n'+link;
+                    try{salvarFin({link:link,msg:msg,wG:wG,eG:eG,wD:wD,eD:eD,nomeAcao:d.nomeAcao});}catch(x){}
                     elSub.textContent='Relat\u00f3rio gerado!';
                     document.getElementById('modal-link').value=link;
                     document.getElementById('modal-link-row').style.display='flex';
@@ -154,5 +157,50 @@ function finalizar(){
     };img.src=fotoCapturada;
 }
 function copiarLink(){var v=document.getElementById('modal-link').value;navigator.clipboard.writeText(v).then(function(){var b=document.querySelector('.btn-cop');b.textContent='\u2713';setTimeout(function(){b.textContent='&#128203;';},2000);}).catch(function(){});}
-</script><script type="module">import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';import{getFirestore,collection,addDoc,doc,getDoc}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';const app=initializeApp({apiKey:"AIzaSyB-6y0uqMLAxa5guA_M_xe3dl8G50ieLWU",authDomain:"superville-checklist.firebaseapp.com",projectId:"superville-checklist",storageBucket:"superville-checklist.firebasestorage.app",messagingSenderId:"632951565952",appId:"1:632951565952:web:a34466495fc42764428065"},"lider");const db=getFirestore(app);window._fbGetAcao=async function(id){try{const s=await getDoc(doc(db,"acoes",id));return s.exists()?{id:s.id,...s.data()}:null;}catch(e){return null;}};window._fbSalvarRelatorio=async function(data){try{const r=await addDoc(collection(db,"relatorios"),data);return r.id;}catch(e){return null;}};window._fbRegistrarLog=async function(tipo,usuario,detalhe){try{await addDoc(collection(db,"logs"),{tipo,usuario,detalhe,timestamp:new Date().toLocaleString("pt-BR")});}catch(e){}};</script><script>window.addEventListener('load',function(){setTimeout(function(){var s=document.getElementById('splash');if(s)s.classList.add('hidden');},800);});</script>
+</script>
+<script>
+/* RASCUNHO DIARIO: salva o progresso no aparelho (limpa sozinho no dia seguinte) */
+(function(){
+var p=new URLSearchParams(location.search);
+var K='sv_acaolider_rasc_'+(p.get('acao')||'')+'_'+(p.get('loja')||'');
+var mini='',miniSrc='';
+function compMini(src,cb){var i=new Image();i.onload=function(){var c=document.createElement('canvas');var m=520,w=i.width,h=i.height;if(w>m||h>m){var r=Math.min(m/w,m/h);w=Math.round(w*r);h=Math.round(h*r);}c.width=w;c.height=h;c.getContext('2d').drawImage(i,0,0,w,h);cb(c.toDataURL('image/jpeg',0.55));};i.onerror=function(){cb(src);};i.src=src;}
+function hoje(){return new Date().toLocaleDateString('pt-BR');}
+function avisoMem(){if(document.getElementById('aviso-mem'))return;var d=document.createElement('div');d.id='aviso-mem';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;background:#3a2a00;color:#ffd666;border:1px solid #f0a500;border-radius:10px;padding:12px 14px;font-size:12px;z-index:9000;';d.textContent='Atencao: a memoria do aparelho esta cheia. As ultimas fotos podem nao ficar salvas se a pagina for fechada. Finalize assim que possivel.';document.body.appendChild(d);setTimeout(function(){d.remove();},8000);}
+function gravar(K,r){try{localStorage.setItem(K,JSON.stringify(r));}catch(e){try{if(r.itens){Object.keys(r.itens).forEach(function(k){r.itens[k].fotos=[];});}r.foto='';localStorage.setItem(K,JSON.stringify(r));}catch(e2){}avisoMem();}}
+function banner(refEl){var b=document.createElement('div');b.style.cssText='background:#1a3c34;border-left:4px solid #34AD68;border-radius:10px;padding:12px 16px;margin-bottom:12px;color:#34AD68;font-size:13px;font-weight:700;';b.innerHTML='&#128221; Progresso recuperado! <span style="display:block;color:#8e8e93;font-size:12px;font-weight:400;margin-top:2px;">Suas fotos e anotacoes foram salvas.</span>';refEl.parentNode.insertBefore(b,refEl);}
+
+window.salvarRascunho=function(){
+  if(!acaoData)return;
+  var r={v:1,data:hoje(),nome:(document.getElementById('nome-lider')||{}).value||'',foto:(miniSrc===fotoCapturada?mini:'')};
+  if(window._alFin)r.fin=window._alFin;
+  gravar(K,r);
+  if(fotoCapturada&&miniSrc!==fotoCapturada){var alvo=fotoCapturada;compMini(alvo,function(m){mini=m;miniSrc=alvo;salvarRascunho();});}
+};
+window.salvarFin=function(f){window._alFin=f;salvarRascunho();};
+function showFin(f){
+  document.getElementById('modal-ov').classList.add('open');document.getElementById('modal-sub').textContent='Relat\u00f3rio gerado!';
+  document.getElementById('modal-link').value=f.link;document.getElementById('modal-link-row').style.display='flex';document.getElementById('modal-btns').style.display='block';
+  var e=encodeURIComponent,m=f.msg,sub=e('[ACAO] '+f.nomeAcao);
+  function h(id,v){var el=document.getElementById(id);if(el)el.href=v;}
+  h('mb-wpp-g',f.wG?'https://wa.me/'+f.wG+'?text='+e(m):'https://wa.me/?text='+e(m));
+  h('mb-email-g','mailto:'+f.eG+'?subject='+sub+'&body='+e(m));
+  h('mb-wpp-d',f.wD?'https://wa.me/'+f.wD+'?text='+e(m):'https://wa.me/?text='+e(m));
+  h('mb-email-d','mailto:'+f.eD+'?subject='+sub+'&body='+e(m));}
+window.restaurarRascunho=function(){try{
+  var raw=localStorage.getItem(K);if(!raw)return;var r=JSON.parse(raw);if(!r||r.v!==1)return;
+  if(r.data!==hoje()){localStorage.removeItem(K);return;}
+  var algo=false;
+  if(r.nome){document.getElementById('nome-lider').value=r.nome;algo=true;}
+  if(r.foto){fotoCapturada=r.foto;mini=r.foto;miniSrc=r.foto;
+    var pv=document.getElementById('foto-preview');pv.src=r.foto;pv.style.display='block';
+    var lb=document.getElementById('foto-label');lb.innerHTML='&#9989; Foto adicionada \u2014 toque para trocar';lb.style.background='var(--g)';
+    document.getElementById('btn-finalizar').style.display='block';algo=true;}
+  if(r.fin){window._alFin=r.fin;showFin(r.fin);}
+  if(algo)banner(document.getElementById('conteudo').firstChild);
+}catch(e){console.error('Rascunho:',e);}};
+document.addEventListener('input',function(e){if(e.target&&e.target.id==='nome-lider')salvarRascunho();});
+})();
+</script>
+<script type="module">import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';import{getFirestore,collection,addDoc,doc,getDoc}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';const app=initializeApp({apiKey:"AIzaSyB-6y0uqMLAxa5guA_M_xe3dl8G50ieLWU",authDomain:"superville-checklist.firebaseapp.com",projectId:"superville-checklist",storageBucket:"superville-checklist.firebasestorage.app",messagingSenderId:"632951565952",appId:"1:632951565952:web:a34466495fc42764428065"},"lider");const db=getFirestore(app);window._fbGetAcao=async function(id){try{const s=await getDoc(doc(db,"acoes",id));return s.exists()?{id:s.id,...s.data()}:null;}catch(e){return null;}};window._fbSalvarRelatorio=async function(data){try{const r=await addDoc(collection(db,"relatorios"),data);return r.id;}catch(e){return null;}};window._fbRegistrarLog=async function(tipo,usuario,detalhe){try{await addDoc(collection(db,"logs"),{tipo,usuario,detalhe,timestamp:new Date().toLocaleString("pt-BR")});}catch(e){}};</script><script>window.addEventListener('load',function(){setTimeout(function(){var s=document.getElementById('splash');if(s)s.classList.add('hidden');},800);});</script>
 </body></html>
