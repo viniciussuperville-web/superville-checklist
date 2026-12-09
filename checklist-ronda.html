@@ -176,7 +176,7 @@ body{background:var(--bg);font-family:"Montserrat",sans-serif;color:var(--text);
                 <span class="info-val" id="info-enc">&#8212;</span>
             </div>
         </div>
-        <div class="aviso">&#128247; <strong>Foto obrigat&#243;ria</strong> em cada corredor antes de marcar como conclu&#237;do.</div>
+        <div class="aviso">&#128247; <strong>Foto obrigat&#243;ria</strong> nos corredores em que o gerente enviou foto. Corredores sem pend&#234;ncia podem ser marcados direto.</div>
         <div class="prog"><div class="prog-bg"><div class="prog-fill" id="pFill" style="width:0%"></div></div><div class="prog-lbl" id="pLbl">0 / 15</div></div>
         <div id="itens-container"></div>
         <div class="nome-box">
@@ -282,6 +282,9 @@ function renderChecklist() {
         var div = document.createElement('div');
         div.className = 'pi';
         div.id = 'pi' + num;
+        // So exige foto onde o gerente mandou foto. Corredor sem foto do gerente (ok) pode ser marcado direto.
+        var precisaFoto = !!(cor.fotos && cor.fotos.some(function(f) { return !!f; }));
+        div.dataset.foto = precisaFoto ? '1' : '0';
 
         var header = document.createElement('div');
         header.className = 'pi-h';
@@ -321,7 +324,7 @@ function renderChecklist() {
 
         var fotoSpan = document.createElement('span');
         fotoSpan.id = 'pfotoTxt' + num;
-        fotoSpan.innerHTML = '&#128247; Foto obrigat&#243;ria antes de marcar';
+        fotoSpan.innerHTML = precisaFoto ? '&#128247; Foto obrigat&#243;ria antes de marcar' : '&#128247; Foto opcional (corredor sem pend&#234;ncia)';
 
         var fotoInput = document.createElement('input');
         fotoInput.type = 'file';
@@ -352,7 +355,7 @@ window.tickItem = function(n) {
     var el = document.getElementById('pi' + n);
     if (!el) return;
     var ft = fRes[n] ? fRes[n].filter(function(f){return f!==null;}).length : 0;
-    if (!el.classList.contains('ok') && ft === 0) {
+    if (!el.classList.contains('ok') && ft === 0 && el.dataset.foto === '1') {
         alert('Adicione pelo menos uma foto antes de marcar!');
         return;
     }
@@ -494,7 +497,8 @@ window.updTxt = function(n) {
     var t = fRes[n] ? fRes[n].filter(function(f){return f!==null;}).length : 0;
     var txt = document.getElementById('pfotoTxt' + n);
     var btn = txt ? txt.parentElement : null;
-    if (txt) txt.innerHTML = t > 0 ? '&#128247; ' + t + ' foto(s)' : '&#128247; Foto obrigat&#243;ria antes de marcar';
+    var pre = !(document.getElementById('pi' + n) && document.getElementById('pi' + n).dataset.foto === '0');
+    if (txt) txt.innerHTML = t > 0 ? '&#128247; ' + t + ' foto(s)' : (pre ? '&#128247; Foto obrigat&#243;ria antes de marcar' : '&#128247; Foto opcional (corredor sem pend&#234;ncia)');
     if (btn) btn.className = t > 0 ? 'foto-btn ok' : 'foto-btn';
 }
 
